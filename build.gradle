@@ -1,69 +1,143 @@
-buildscript {
-    repositories {
-        maven { url = 'https://maven.minecraftforge.net/' }
-		mavenCentral()
-    }
-    dependencies {
-        classpath group: 'net.minecraftforge.gradle', name: 'ForgeGradle', version: '5.1.+', changing: true
+plugins {
+    id 'eclipse'
+    id 'idea'
+    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+    id 'org.spongepowered.mixin' version '0.7.+'
+}
+
+version = "${minecraft_version}-${mod_version}"
+group = mod_group_id
+
+base {
+    archivesName = 'WearableBackpacks-RLCraft'
+}
+
+// Minecraft 1.20.1 runs on Java 17
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+// Dev-only GameTests live in their own source set so they never end up in the shipped jar
+sourceSets {
+    gametest {
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += main.output + main.runtimeClasspath
     }
 }
-apply plugin: 'net.minecraftforge.gradle'
-
-version = mod_version
-group = 'net.mcft.copy.backpacks'
-archivesBaseName = "${rootProject.name}-RLCraft-$mc_version"
-
-java.toolchain.languageVersion = JavaLanguageVersion.of(8)
 
 minecraft {
-  mappings channel: 'stable', version: '39-1.12'
-  
-  runs {
-        client {
+    mappings channel: mapping_channel, version: mapping_version
+    copyIdeResources = true
+
+    // Makes Player.DATA_PLAYER_MODE_CUSTOMISATION reachable (used to hide capes behind worn backpacks)
+    accessTransformer = file('src/main/resources/META-INF/accesstransformer.cfg')
+
+    runs {
+        configureEach {
             workingDirectory project.file('run')
-
-            // Recommended logging data for a userdev environment
-            property 'forge.logging.markers', 'SCAN,REGISTRIES,REGISTRYDUMP'
-
-            // Recommended logging level for the console
             property 'forge.logging.console.level', 'debug'
+            // Lets Curios' mixins find their targets in the dev environment's mapped names
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
+            mods {
+                "${mod_id}" {
+                    source sourceSets.main
+                }
+            }
         }
-
+        client {}
         server {
-
-            // Recommended logging data for a userdev environment
-            property 'forge.logging.markers', 'SCAN,REGISTRIES,REGISTRYDUMP'
-
-            // Recommended logging level for the console
-            property 'forge.logging.console.level', 'debug'
+            args '--nogui'
+        }
+        // ./gradlew runClientTest (needs a display, e.g. xvfb-run): builds a scene and saves run/screenshots/wbtest_*.png
+        clientTest {
+            parent runs.client
+            property 'wearablebackpacks.screenshotHarness', 'true'
+            args '--width', '1280', '--height', '720'
+            mods {
+                "${mod_id}" {
+                    source sourceSets.gametest
+                }
+            }
+        }
+        // ./gradlew runGameTestServer: runs every wearablebackpacks GameTest, then exits (non-zero on failures)
+        gameTestServer {
+            property 'forge.enabledGameTestNamespaces', mod_id
+            mods {
+                "${mod_id}" {
+                    source sourceSets.gametest
+                }
+            }
         }
     }
-	
-  //replace '@VERSION@', project.version
 }
 
 repositories {
-    flatDir { dirs 'libs' }
+    mavenCentral()
+    // Curios API
     maven {
-        url = "https://www.cursemaven.com"
+        name = 'Illusive Soulworks maven'
+        url = 'https://maven.theillusivec4.top/'
     }
+}
+
+configurations {
+    // The GameTests see the same Minecraft and Curios as the mod itself
+    gametestImplementation.extendsFrom implementation
+    gametestCompileOnly.extendsFrom compileOnly
+    gametestRuntimeOnly.extendsFrom runtimeOnly
 }
 
 dependencies {
-    minecraft "net.minecraftforge:forge:${forge_version}"
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    // Generates the mixin refmap (dev names -> SRG names) at compile time
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 
-    //implementation fg.deobf("curse.maven:inventorytweaks-${invtweaks_version}")
-    implementation fg.deobf("libs:InventoryTweaks:1.64+dev.151")
-    implementation fg.deobf("curse.maven:baubles-${baubles_version}")
+    // Curios: compile against the API, and run the full mod in the dev environment
+    compileOnly fg.deobf("top.theillusivec4.curios:curios-forge:${curios_version}:api")
+    runtimeOnly fg.deobf("top.theillusivec4.curios:curios-forge:${curios_version}")
 }
 
-sourceSets.main.resources { srcDir 'src/generated/resources' }
+// Fills in the ${...} placeholders in mods.toml and pack.mcmeta
+tasks.named('processResources', ProcessResources).configure {
+    // MIT asks for the copyright and permission notice to ship with every copy
+    from('LICENSE')
+    var replaceProperties = [
+            minecraft_version: minecraft_version, minecraft_version_range: minecraft_version_range,
+            forge_version: forge_version, forge_version_range: forge_version_range,
+            loader_version_range: loader_version_range,
+            curios_version_range: curios_version_range,
+            mod_id: mod_id, mod_name: mod_name, mod_license: mod_license, mod_version: mod_version,
+            mod_authors: mod_authors, mod_description: mod_description,
+    ]
+    inputs.properties replaceProperties
 
-processResources {
-    inputs.property 'mod_version', project.version
-    inputs.property "mc_version", mc_version
-
-    filesMatching('mcmod.info') {
-        expand 'mod_version': project.version, 'mc_version': mc_version
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
+        expand replaceProperties + [project: project]
     }
+}
+
+// Our one mixin (Mob.convertTo, see MobMixin) and its refmap
+mixin {
+    add sourceSets.main, "${mod_id}.refmap.json"
+    config "${mod_id}.mixins.json"
+}
+
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes([
+                'Specification-Title'     : mod_id,
+                'Specification-Vendor'    : mod_authors,
+                'Specification-Version'   : '1',
+                'Implementation-Title'    : project.name,
+                'Implementation-Version'  : project.jar.archiveVersion,
+                'Implementation-Vendor'   : mod_authors,
+                'Implementation-Timestamp': new Date().format("yyyy-MM-dd'T'HH:mm:ssZ"),
+                'MixinConfigs'            : "${mod_id}.mixins.json"
+        ])
+    }
+    // Remap the jar to the names the game uses at runtime
+    finalizedBy 'reobfJar'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
 }
