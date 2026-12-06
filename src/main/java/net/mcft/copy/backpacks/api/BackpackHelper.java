@@ -132,9 +132,17 @@ public final class BackpackHelper {
 		ItemStack stack = backpack.getStack();
 		IBackpackType type = getBackpackType(stack);
 		if (type == null) return false;
-		type.onEquip(entity, tileEntity, backpack);
 		if (!entity.world.isRemote) {
 			BackpackHelper.setEquippedBackpack(entity, stack, backpack.getData());
+			// Baubles silently refuses the stack if the bauble can't be equipped right now.
+			// Keep the backpack in the tile entity then, so it doesn't get lost.
+			if (getBackpack(entity) == null) {
+				BackpackHelper.setEquippedBackpack(entity, ItemStack.EMPTY, null);
+				return false;
+			}
+		}
+		type.onEquip(entity, tileEntity, backpack);
+		if (!entity.world.isRemote) {
 			backpack.setStack(ItemStack.EMPTY);
 			backpack.setData(null);
 		}

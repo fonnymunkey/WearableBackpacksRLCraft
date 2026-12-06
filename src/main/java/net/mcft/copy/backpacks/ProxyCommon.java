@@ -179,9 +179,7 @@ public class ProxyCommon {
 			event.setCanceled(true);
 			cancelOffHand = true;
 		}
-		else {
-			player.inventory.mainInventory.set(player.inventory.currentItem, ItemStack.EMPTY);
-		}
+		player.inventory.mainInventory.set(player.inventory.currentItem, ItemStack.EMPTY);
 
 
 	}
