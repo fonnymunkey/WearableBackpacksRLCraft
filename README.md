@@ -1,179 +1,118 @@
-# Wearable Backpacks
+# Wearable Backpacks: RLCraft Edition (Forge 1.20.1)
 
-.. is a Minecraft mod which adds **backpacks**. But wait! It's not like anything you've
-seen before. **Wearable Backpacks** continues the legacy of [BetterStorage][BS]'s
-backpacks, and brings with it a beautifully designed and balanced alternative backpack
-option unlike any other!
+A Forge 1.20.1 port of [fonnymunkey's **Wearable Backpacks: RLCraft Edition**][RLE] (1.12.2),
+which is itself a fork of [copygirl's **Wearable Backpacks**][WB]. It aims to play
+exactly like the 1.12.2 version.
 
-![Backpacks!](docs/header.png)
+- Mod id `wearablebackpacks`, version `1.0.4`, Minecraft 1.20.1, Forge 47+
+- Needs Curios 5.14+
+- Jar: `WearableBackpacks-RLCraft-1.20.1-<version>.jar`
 
-*"Backpacks are love. Backpacks are life."* -asiekierka  
-*"copy-who?"* -MindlessPuppetz
+Backpacks are portable, wearable chests. There's only one at a time, it has to be placed down to be
+opened, and it's worn on your back where other players can get into it.
 
-## What's so great?
+## How it works
 
-- **There can be only one!**
-  Other mods allow you to carry multiple backpacks in your inventory. **WBs** doesn't.
-  This design, as well as the resulting implementation has been carried over from its
-  predecessor. But what the mod is lacking in convenience, it's trying to make up in
-  charm and configurability.
+- **Craft** a backpack from leather, a gold ingot and wool (same recipe as 1.12.2).
+- **Place** it by right clicking the top of a block, then right click it to open it.
+- **Wear** it by breaking the placed backpack while sneaking. It goes in the Curios **back** slot,
+  so your chest armor and body slot stay free (1.12.2: the Baubles body slot).
+- **Take it off** by sneaking and right clicking the ground with an empty hand.
+- **Share** it: other players can open your backpack by right clicking your back.
+- **Die** and the backpack places itself down near where you died, contents and all, and can't be
+  blown up for the first half second.
+- **Dye** it like leather armor, and wash the dye off in a water cauldron.
+- **Mobs** (zombies, skeletons, zombified piglins, husks and strays by default) can spawn wearing
+  backpacks filled from the `wearablebackpacks:backpack/default` loot table. Backpacks dropped by mobs
+  despawn after 5 minutes with no player nearby.
+- **Encumbered**: wearing a backpack gives you the Encumbered effect (see below), like 1.12.2.
 
-  ![](docs/picture_1.png)
+## Differences from 1.12.2
 
-- **Armor up, or storage up?**
-  With the default settings, backpacks will function as armor, taking up the chest armor
-  equipment slot, protecting from as well as taking damage just like leather armor. This
-  way, you have to *choose* between more protection or more storage. This can be turned
-  off though, in case you don't like it.
+- Curios **back** slot instead of the Baubles body slot, so a worn backpack no longer blocks other
+  body items. Any item Curios allows in every slot (the `curios:curio` tag) also fits the back slot.
+  The mod gives players that slot itself
+  (`data/wearablebackpacks/curios/entities/backpack.json`).
+- Settings are Forge configs. Gameplay is in `serverconfig/wearablebackpacks-server.toml` (per world,
+  synced to players), the mob lists in `config/wearablebackpacks-common.toml`, and the glint setting in
+  `config/wearablebackpacks-client.toml`. The defaults are the 1.12.2 RLCraft Edition's usual configured values.
+- The two 1.12.2 list files (`wearablebackpacksentities.cfg`, `wearablebackpacksentitybackpacks.cfg`)
+  are now the `entities` and `entityBackpacks` lists in the common config, with the same line formats.
+  Entity IDs follow 1.20.1 (`zombie_pigman` is now `zombified_piglin`).
+- **Encumbered** is this mod's own effect (`wearablebackpacks:encumbered`). In 1.12.2 the
+  backpack usually applied RLMixins' Encumbered effect, which isn't available on 1.20.1. This is a new
+  implementation with the same numbers per level: -5% movement speed, -10% mining speed, -15% attack
+  speed and 0.005 exhaustion per tick. Its icon is new too. The worn effect can be changed or turned
+  off with `potionEffectName` and `doPotionEffect`.
+- The enchantment glint setting only turns the glint on or off (any value above 0 shows the normal
+  glint), and Quark rune colors aren't used.
+- The 1.12.2 custom in-game config screen is gone. Use the Forge config files, or a config screen mod
+  like Configured.
+- Deaths that another mod cancels (revive mods) leave the backpack on the player.
 
-- **Play with friends, share backpacks!**
-  Having a backpack on your back looks cool and all, but if only you could do something
-  with that beauty. Well, lucky you! Other players (hopefully, without ill intentions)
-  can open your backpack and borrow a pick and some torches on a mining trip. This of
-  course only works as long as your back is facing towards them.
+## For modpack makers
 
-  ![](docs/picture_2.png)
+- Custom backpack size: item NBT `backpack:{size:[columns,rows]}` (up to 17 x 6).
+- The mob loot table `wearablebackpacks:backpack/default` can be overridden with a datapack.
+- Any living mob can be added to the `entities` list; its backpack is drawn on its back.
+- Players wear the backpack in Curios' `back` slot only if Curios allows it there: keep
+  `wearablebackpacks:backpack` in the `#curios:back` item tag and give players a back slot. Otherwise it's
+  worn in the mod's own hidden slot (a warning in the log says so). Changes are in [CHANGELOG.md](CHANGELOG.md).
 
-- **Dying is [FUN][FUN]!**
-  Sick of losing all your valuables when you make a small little misstep into the nearest
-  pool of lava? Don't worry, the items inside your backpack will be... mostly safe. While
-  the backpack itself is not immune to explosions or being broken by other players, after
-  death it will gently place itself down near your point of failure, ready to be
-  retrieved.
+## Building
 
-- **Dyeing is fun~!**
-  Backpacks can be colored using Minecraft's *fantastic* dyeing system. Unlike some silly
-  mods that only allow the 16 base colors, with our pretties you can mix and match your
-  dyes to customize them in any way you like!
+`./gradlew build` (Java 17). The jar ends up in `build/libs/`. Curios comes from
+`https://maven.theillusivec4.top/`.
 
-  ![](docs/picture_3.png)
+## Testing
 
-- **Configuration Nation**
-  Not sure if **WBs** will fit your play style? Don't worry! This mod is meant to be
-  incredibly configurable with its [easy-to-use ingame config menu][CONF]. This allows
-  backpacks to be balanced, regardless of whether they're used in a personal hand-picked
-  pack, a huge kitchen sink modpack or a deadly hardcore-massacre-of-doom experience with
-  sprinkles on top.
+Dev-only tests live in `src/gametest/` and are never packed into the release jar.
 
-## Usage
+- `./gradlew runGameTestServer` runs 13 GameTests and exits non-zero if any fail. They cover:
+  - placing from hand
+  - opening and closing (lid users)
+  - sneak-break to equip into the Curios back slot
+  - sneak + right click to take it off
+  - a full back slot
+  - death placement, and keepInventory
+  - opening from behind but not from the front
+  - Encumbered
+  - contents dropping if the backpack vanishes from the slot
+  - explosion protection on death backpacks
+  - crafting, dyeing and cauldron washing
+  - mobs spawning with loot-filled backpacks
+- `./gradlew runClientTest` needs a display (e.g. `xvfb-run -a ./gradlew runClientTest`). It builds a flat
+  world with:
+  - placed backpacks (one with its lid open)
+  - zombies, a baby zombie and a skeleton wearing backpacks
+  - the player wearing and holding one
 
-Think of **Wearable Backpacks** backpacks as portable, wearable chests. After you've
-crafted one, simply place it on the ground and fill it with whatever you'd like to take
-with you. Next, **sneak** and **break** the backpack to **equip** it. You'll notice that
-equipping is faster than breaking.
+  It saves screenshots to `run/screenshots/wbtest_*.png`, then quits.
 
-Now that the backpack is where it belongs (your back), you can **unequip** it again by
-**sneaking** and **right-clicking** the ground with an **empty hand** (specifically, the
-top of a solid block).
+## License
 
-By turning on a config option, it's also possible to open the backpack using a keybind,
-which you can find in the controls menu (default: `B`).
-
-### Crafting Recipe
-
-- 7x Leather
-- 1x Gold Ingot
-- 1x Wool
-
-![Backpack Recipe](docs/recipe_backpack.png)
-
-### Additional Features
-
-- As already mentioned above, this mod has many, easy to use configuration options.
-  Simply click **Mods** in the main menu or **Mod Options** ingame, search for
-  "Wearable Backpacks" and click the **Config** button.
-- When backpacks are equipped as armor, they may also be enchanted just like armor.
-  (This feature is missing from 1.10 due to missing enchantment hooks in Forge.)
-- Some mobs may rarely spawn with backpacks equipped, containing random loot.
-
-## Download
-
-Available right here through [GitHub Releases][DL] or on [CurseForge][CF].  
-All profits gained through Curse's reward system go directly to [Child's Play][CPC] charity.
-
-## License & Permissions
-
-**Wearable Backpacks** is licensed under the [MIT license](LICENSE), though feel free to
-consider it **public domain**. This applies to both the source code and releases, so you
-are free to redistribute, include in modpacks, modify, fork, release your own versions
-of this mod as much as you'd like.
-
-If you contribute to this repository, do keep in mind that your contributions will be
-treated the same.
-
-## For Modpack / Map Creators
-
-- Custom backpack size can be set using NBT tag `backpack:{size:[x,y]}`.
-- Custom armor value can be set using NBT tag `backpack:{armor:x}`.
-- Default backpack loot table `wearablebackpacks:backpack/default` can be overridden.
-- Backpack spawn settings can be modified: Edit chance, loot table and color.
-- Custom entities can be [configured to spawn with backpacks](https://twitter.com/koppeh/status/932956969425653761)!
+[MIT](LICENSE), like the original. Feel free to redistribute, include in modpacks, modify and fork.
 
 ## Credits
 
-**Authors:** [copygirl](https://github.com/copygirl),
-             [asiekierka](https://github.com/asiekierka)
+**Wearable Backpacks** by [copygirl](https://github.com/copygirl) and
+[asiekierka](https://github.com/asiekierka), with
+[InsomniaKitten](https://github.com/InsomniaKitten) and contributors including
+[ChloeDawn](https://github.com/ChloeDawn), [IwoPlaza](https://github.com/iwoplaza),
+[ichttt](https://github.com/ichttt), [GoblinBob](https://github.com/GoblinBob) and Diego Ramos.
 
-**Contributors:**
-- [ChloeDawn](https://github.com/ChloeDawn)
-  ([#33](https://github.com/copygirl/WearableBackpacks/pull/33),
-   [#50](https://github.com/copygirl/WearableBackpacks/pull/50) and more)
-- [IwoPlaza](https://github.com/iwoplaza)
-  ([#82](https://github.com/copygirl/WearableBackpacks/pull/82))
-- [ichttt](https://github.com/ichttt)
-  ([#119](https://github.com/copygirl/WearableBackpacks/pull/119))
+**RLCraft Edition** by [fonnymunkey](https://github.com/fonnymunkey), with fixes by
+[Nischhelm](https://github.com/Nischhelm). Source:
+[fonnymunkey/WearableBackpacksRLCraft](https://github.com/fonnymunkey/WearableBackpacksRLCraft).
 
-### Localization
+**Translations** (carried over from the original): German - Vexatos; Chinese - 3TUSK;
+Dutch - TDarkShadow; Russian - kirill3345, dangranos, raspopov; Korean - tinywolf3;
+Portuguese - wenlfs, eduardogomesv, DaDodger; Spanish - Dorzar; Italian - Insane-96;
+Danish - Zerotiger; Slovenian - SFort; Polish - Pabilo8; Slovak - rufo123.
 
-In the order of their [pull requests][PR] being submitted, here are the lovely people who
-provided their translation superpowers to make **WBs** available in other languages:
+**Forge 1.20.1 port** by Flankrat.
 
-- **German** (de_DE): [Vexatos](https://github.com/Vexatos)
-- **Chinese** (zh_CN): [3TUSK](https://github.com/3TUSK)
-- **Dutch** (nl_NL): [TDarkShadow](https://github.com/TDarkShadow)
-- **Russian** (ru_RU): [kirill3345](https://github.com/kirill3345),
-                       [dangranos](https://github.com/dangranos),
-                       [raspopov](https://github.com/raspopov)
-- **Korean** (ko_KR): [tinywolf3](https://github.com/tinywolf3)
-- **Portuguese** (pt_BR): [wenlfs](https://github.com/wenlfs),
-                          [eduardogomesv](https://github.com/eduardogomesv),
-                          [DaDodger](https://github.com/DaDodger)
-- **Spanish** (es_MX): [Dorzar](https://github.com/Dorzar)
-- **Italian** (it_IT): [Insane-96](https://github.com/Insane-96)
-- **Danish** (da_DK): [Zerotiger](https://github.com/Zerotiger)
-- **Slovenian** (sl_SI): [SFort](https://github.com/SFort)
-- **Polish** (pl_PL): [Pabilo8](https://github.com/Pabilo8)
-- **Slovak** (sk_SK): [rufo123](https://github.com/rufo123)
+The Encumbered effect's numbers come from RLMixins by fonnymunkey; the code and icon here are new.
 
-### Special thanks to ...
-
-- **asiekierka** for being an amazing friend in general, letting me use [Charset][CS]
-  as a reference and updating the mod to 1.11, so he's getting a co-author mention. ❤
-- The **Penguins' Retreat** server for encouraging me to rework / finish this mod.
-
-## Contact
-
-Feature requests and bug reports belong on the [issue tracker][IT]. For general
-inqueries, discussions and praise, you can contact **copygirl** directly at
-[Twitter (@koppeh)][TWIT] or via [email][MAIL], but you're also very welcome to join our
-little community's IRC channel (#obsidian on Esper.net) and [Discord guild][DISC].
-
-*In the event that this mod becomes self-aware, we are not responsible for any damage it causes.*
-
-
-[IT]: https://github.com/copygirl/WearableBackpacks/issues?q=is%3Aissue
-[PR]: https://github.com/copygirl/WearableBackpacks/pulls?q=is%3Apr
-[DL]: https://github.com/copygirl/WearableBackpacks/releases
-[CF]: https://minecraft.curseforge.com/projects/wearable-backpacks
-
-[CONF]: https://twitter.com/koppeh/status/832019096803885057
-
-[BS]: https://github.com/copygirl/BetterStorage
-[CS]: http://charset.asie.pl/
-
-[TWIT]: https://twitter.com/koppeh
-[MAIL]: mailto:copygirl@mcft.net
-[DISC]: https://discord.gg/0bNJM8qj0Jiv6BlK
-
-[CPC]: http://childsplaycharity.org/
-[FUN]: http://dwarffortresswiki.org/index.php/DF2014:Fun
+[WB]: https://github.com/copygirl/WearableBackpacks
+[RLE]: https://www.curseforge.com/minecraft/mc-mods/wearable-backpacks-rlcraft-edition

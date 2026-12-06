@@ -31,7 +31,7 @@
 		}
 	}],
 	"textures": {
-		"all": "wearablebackpacks:blocks/backpack",
-		"particle": "wearablebackpacks:blocks/backpack"
+		"all": "wearablebackpacks:block/backpack",
+		"particle": "wearablebackpacks:block/backpack"
 	}
 }

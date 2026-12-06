@@ -1,59 +1,38 @@
 package net.mcft.copy.backpacks.api;
 
-import net.minecraft.item.ItemStack;
-
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.common.capabilities.AutoRegisterCapability;
 import net.minecraftforge.common.capabilities.Capability;
-import net.minecraftforge.common.capabilities.CapabilityInject;
+import net.minecraftforge.common.capabilities.CapabilityManager;
+import net.minecraftforge.common.capabilities.CapabilityToken;
 
 /** Interface which represents a "fully realized" backpack, consisting
  *  of a backpack stack, backpack data and some additional information
- *  such as the number of players using the backpack and animation info. */
+ *  such as the number of players using the backpack and animation info.
+ *  <p>
+ *  Entities that can wear backpacks get it as a capability; placed backpacks
+ *  (the block entity) implement it directly. */
+@AutoRegisterCapability
 public interface IBackpack {
-	
-	@CapabilityInject(IBackpack.class)
-	Capability<IBackpack> CAPABILITY = null;
-	
+
+	/** The entity capability. Filled in by Forge once capabilities are registered. */
+	Capability<IBackpack> CAPABILITY = CapabilityManager.get(new CapabilityToken<>(){});
+
 	ItemStack getStack();
 	void setStack(ItemStack value);
-	
+
 	IBackpackData getData();
 	void setData(IBackpackData value);
-	
+
 	int getPlayersUsing();
 	void setPlayersUsing(int value);
-	
+
 	int getLidTicks();
 	int getPrevLidTicks();
 	void setLidTicks(int value);
-	
-	default IBackpackType getType() {
+
+	default IBackpackType getBackpackType() {
 		return BackpackHelper.getBackpackType(getStack());
 	}
-	
-	
-	/** A dummy implementation of IBackpack. */
-	public static class Impl implements IBackpack {
-		
-		protected ItemStack stack    = ItemStack.EMPTY;
-		protected IBackpackData data = null;
-		protected int playersUsing   = 0;
-		protected int lidTicks       = 0;
-		protected int prevLidTicks   = 0;
-		
-		public ItemStack getStack() { return stack; }
-		public void setStack(ItemStack value) { stack = value; }
-		
-		public IBackpackData getData() { return data; }
-		public void setData(IBackpackData value) { data = value; }
-		
-		public int getPlayersUsing() { return playersUsing; }
-		public void setPlayersUsing(int value) { playersUsing = value; }
-		
-		public int getLidTicks() { return lidTicks; }
-		public int getPrevLidTicks() { return prevLidTicks; }
-		public void setLidTicks(int value)
-			{ prevLidTicks = lidTicks; lidTicks = value; }
-		
-	}
-	
+
 }

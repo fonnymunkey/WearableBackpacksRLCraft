@@ -1,331 +1,285 @@
 package net.mcft.copy.backpacks.item;
 
-import baubles.api.BaubleType;
-import baubles.api.IBauble;
-import baubles.common.container.ContainerPlayerExpanded;
+import java.util.List;
+import java.util.function.Predicate;
+
+import javax.annotation.Nullable;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.DyeableLeatherItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.network.NetworkHooks;
+import top.theillusivec4.curios.api.SlotContext;
+import top.theillusivec4.curios.api.type.capability.ICurio;
+import top.theillusivec4.curios.api.type.capability.ICurioItem;
+
 import net.mcft.copy.backpacks.WearableBackpacks;
 import net.mcft.copy.backpacks.api.BackpackHelper;
-import net.mcft.copy.backpacks.api.BackpackRegistry;
 import net.mcft.copy.backpacks.api.IBackpack;
 import net.mcft.copy.backpacks.api.IBackpackData;
 import net.mcft.copy.backpacks.api.IBackpackType;
-import net.mcft.copy.backpacks.client.KeyBindingHandler;
+import net.mcft.copy.backpacks.client.ClientUtils;
+import net.mcft.copy.backpacks.compat.CuriosCompat;
 import net.mcft.copy.backpacks.config.ModConfig;
 import net.mcft.copy.backpacks.container.ContainerBackpack;
 import net.mcft.copy.backpacks.misc.BackpackDataItems;
 import net.mcft.copy.backpacks.misc.BackpackSize;
-import net.mcft.copy.backpacks.misc.util.LangUtils;
-import net.mcft.copy.backpacks.misc.util.NbtUtils;
 import net.mcft.copy.backpacks.misc.util.WorldUtils;
-import net.minecraft.block.material.MaterialLiquid;
-import net.minecraft.block.state.IBlockState;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.util.ITooltipFlag;
-import net.minecraft.creativetab.CreativeTabs;
-import net.minecraft.entity.EntityLivingBase;
-import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.init.MobEffects;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTBase;
-import net.minecraft.potion.PotionEffect;
-import net.minecraft.tileentity.TileEntity;
-import net.minecraft.util.EnumActionResult;
-import net.minecraft.util.EnumFacing;
-import net.minecraft.util.EnumHand;
-import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
-import net.minecraftforge.fml.relauncher.Side;
-import net.minecraftforge.fml.relauncher.SideOnly;
-import net.minecraftforge.oredict.OreDictionary;
-import org.apache.commons.lang3.ArrayUtils;
 
-import java.util.List;
+/** The backpack item. Dyeable like leather armor (vanilla's armor dye recipe
+ *  and cauldron washing both work with it), worn in the Curios back slot. */
+public class ItemBackpack extends Item implements IBackpackType, DyeableLeatherItem, ICurioItem {
 
-// TODO: Implement additional enchantments?
-//       - Holding: Increases backpack size (dungeon loot only?)
-//       - Supply I: Automatically fills up stackable items from backpack
-//       - Supply II: Automatically replaces broken items (and allow middle click to pull from backpack?)
-//       - Demand: If a picked up item is stackable and would occupy a new stack in the player's inventory, see
-//                 if there's already a non-full stack of it in the backpack, if so pick it up into the backpack.
-public class ItemBackpack extends Item implements IBackpackType, IDyeableItem, IBauble {
-	
+	/** Same brown as leather armor (DyeableLeatherItem's default color). */
 	public static final int DEFAULT_COLOR = 0xA06540;
 	public static final ResourceLocation LOOT_TABLE =
 		new ResourceLocation(WearableBackpacks.MOD_ID, "backpack/default");
-	
-	public static final String[] TAG_CUSTOM_ARMOR = { "backpack", "armor" };
-	public static final String[] TAG_CUSTOM_SIZE  = { "backpack", "size" };
+
+	/** Item NBT path for a custom size: backpack:{size:[columns,rows]}. */
+	public static final String TAG_BACKPACK = "backpack";
+	public static final String TAG_SIZE     = "size";
 
 	public ItemBackpack() {
-		setTranslationKey("wearablebackpacks.backpack");
-		setMaxStackSize(1);
-		setCreativeTab(CreativeTabs.TOOLS); // TODO: Use our own creative tab?
+		super(new Item.Properties().stacksTo(1));
 	}
 
-	// Bauble Implementation
+	// Curios implementation
+
+	/** Applies the configured effect (by default: Encumbered) to players wearing the backpack in the Curios slot.
+	 *  Backpacks worn in the hidden slot get it from CommonEvents.onLivingTick instead. */
 	@Override
-	public BaubleType getBaubleType(ItemStack stack) {
-		return getBaubleType();
+	public void curioTick(SlotContext slotContext, ItemStack stack) {
+		applyWornEffect(slotContext.entity());
 	}
 
-	public static BaubleType getBaubleType() {
-		return BaubleType.BODY;
+	/** Re-applies the worn effect every 9 ticks, lasting 10, like 1.12.2. */
+	public static void applyWornEffect(LivingEntity entity) {
+		if ((entity instanceof Player) && !entity.level().isClientSide
+		    && (entity.tickCount % 9 == 0) && ModConfig.doPotionEffect())
+			entity.addEffect(new MobEffectInstance(ModConfig.getBackpackEffect(), 10,
+				ModConfig.potionEffectAmplifier(), true, false, true));
 	}
 
+	/** Placing the backpack down (sneak + right click the ground) takes it off, not the Curios screen. */
 	@Override
-	public void onWornTick(ItemStack itemstack, EntityLivingBase player) {
-		if(player != null && !player.world.isRemote && player.ticksExisted % 9 == 0 && ModConfig.server.doPotionEffect) {
-			player.addPotionEffect(new PotionEffect(ModConfig.server.getBackpackEffect(), 10, ModConfig.server.potionEffectAmplifier, true, false));
-		}
-	}
-
-	// Let placing manually handle unequipping
-	@Override
-	public boolean canUnequip(ItemStack itemStack, EntityLivingBase player) {
+	public boolean canUnequip(SlotContext slotContext, ItemStack stack) {
 		return false;
 	}
 
-	// Let breaking manually handle equipping
-	// Prevents player from manually placing backpack into ContainerPlayerExpanded, hopefully doesn't cause issues
+	/** Breaking a placed backpack while sneaking puts it on. Stops it being moved into
+	 *  the slot by hand in the Curios screen, since its contents live on the wearer. */
 	@Override
-	public boolean canEquip(ItemStack itemStack, EntityLivingBase player) {
-		if(player instanceof EntityPlayer && ((EntityPlayer)player).openContainer instanceof ContainerPlayerExpanded) return false;
-		return true;
+	public boolean canEquip(SlotContext slotContext, ItemStack stack) {
+		return !((slotContext.entity() instanceof Player player) && CuriosCompat.isCuriosMenuOpen(player));
+	}
+
+	@Override
+	public boolean canEquipFromUse(SlotContext slotContext, ItemStack stack) {
+		return false;
+	}
+
+	/** Keeps the backpack in the back slot on death whenever this mod keeps its contents on the player
+	 *  (keepInventory, see WorldUtils.shouldKeepItem). Curios decides on its own with its keepCurios
+	 *  setting otherwise, and with keepCurios OFF it would drop the backpack at the death spot while the
+	 *  contents stay on the player and drop at the respawn point. An item's own drop rule comes before
+	 *  keepCurios. Without keepInventory this mod places or drops the backpack before Curios looks. */
+	@Override
+	public ICurio.DropRule getDropRule(SlotContext slotContext, DamageSource source, int lootingLevel,
+	                                   boolean recentlyHit, ItemStack stack) {
+		return WorldUtils.shouldKeepItem(slotContext.entity()) ? ICurio.DropRule.ALWAYS_KEEP : ICurio.DropRule.DEFAULT;
 	}
 
 	// Item properties
-	@Override
-	public boolean getIsRepairable(ItemStack toRepair, ItemStack repair) {
-		if (repair.isEmpty()) return false;
 
-		// Returns is the specified repair item is
-		// registered in the ore dictionary as leather.
-		int leatherOreID = OreDictionary.getOreID("leather");
-		return ArrayUtils.contains(OreDictionary.getOreIDs(repair), leatherOreID);
+	@Override
+	public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
+		// Only the client knows the key bindings and the local player.
+		if ((level != null) && level.isClientSide)
+			ClientUtils.addBackpackTooltip(stack, tooltip, flag);
 	}
 
-	@Override
-	@SideOnly(Side.CLIENT)
-	public void addInformation(ItemStack stack, World worldIn, List<String> tooltip, ITooltipFlag flagIn) {
-		
-		IBackpack backpack = BackpackHelper.getBackpack(Minecraft.getMinecraft().player);
-		boolean isEquipped = ((backpack != null) && (backpack.getStack() == stack));
-		
-		// If the shift key is held down, display equip / unequip hints,
-		// otherwise just display "Hold SHIFT for more info" message.
-		if (LangUtils.tooltipIsShiftKeyDown(tooltip)) {
-			boolean equipAsBauble = ModConfig.server.equipAsBauble;
-			boolean enableSelfInteraction = ModConfig.server.enableSelfInteraction;
-			
-			// If own backpacks can be interacted with while equipped and one is either
-			// currently equipped or won't be equipped as bauble, display open hint.
-			// Does not display anything if key is unbound.
-			if (enableSelfInteraction && (isEquipped || !equipAsBauble))
-				LangUtils.formatTooltipKey(tooltip, "openHint", KeyBindingHandler.openBackpack);
-			
-			// If the backpack is the player's currently equipped backpack, display unequip hint.
-			if (isEquipped) LangUtils.formatTooltip(tooltip, "unequipHint");
-			// If not equipped, display the equip hint. If equipAsBauble is off,
-			// use extended tooltip, which also explains how to unequip the backpack.
-			else LangUtils.formatTooltip(tooltip, "equipHint" + (!equipAsBauble ? ".extended" : ""));
-		}
-		
-		// If someone's using the player's backpack right now, display it in the tooltip.
-		if (isEquipped && (backpack.getPlayersUsing() > 0))
-			LangUtils.formatTooltipPrepend(tooltip, "\u00A8o", "used");
-		
-		
-		// Only display the following information if advanced tooltips are enabled.
-		if (!flagIn.isAdvanced()) return;
-		
-		NBTBase customSize = NbtUtils.get(stack, TAG_CUSTOM_SIZE);
-		if (customSize != null)
-			try { tooltip.add("Custom Size: " + BackpackSize.parse(customSize)); }
-			catch (Exception ex) {  } // Ignore NBT parse exceptions - they're already logged in createBackpackData.
-		
+	/** Reads the custom size from the item's NBT, or null if it has none. */
+	@Nullable
+	public static Tag getCustomSizeTag(ItemStack stack) {
+		return (stack.getTagElement(TAG_BACKPACK) != null)
+			? stack.getTagElement(TAG_BACKPACK).get(TAG_SIZE) : null;
 	}
 
-	//Soulbound compat in CorseComplex doesn't work for this fork, disallow enchanting
+	// The RLCraft Edition doesn't allow enchanting backpacks (soulbound and the like don't work with it).
 	@Override
-	public boolean isEnchantable(ItemStack stack) {
-		return false;
-	}
+	public boolean isEnchantable(ItemStack stack) { return false; }
+	@Override
+	public int getEnchantmentValue() { return 0; }
+	@Override
+	public boolean isBookEnchantable(ItemStack stack, ItemStack book) { return false; }
+	@Override
+	public boolean canApplyAtEnchantingTable(ItemStack stack, Enchantment enchantment) { return false; }
 
-	@Override
-	public int getItemEnchantability()
-	{
-		return 0;
-	}
-
-	@Override
-	public boolean isBookEnchantable(ItemStack stack, ItemStack book)
-	{
-		return false;
-	}
-
-	@Override
-	public boolean canApplyAtEnchantingTable(ItemStack stack, net.minecraft.enchantment.Enchantment enchantment) { return false; }
-	
 	// Item events
-	
+
+	/** Places the backpack on the ground. */
 	@Override
-	public EnumActionResult onItemUse(EntityPlayer player, World worldIn, BlockPos pos, EnumHand hand,
-	                                  EnumFacing facing, float hitX, float hitY, float hitZ) {
-		IBlockState state = worldIn.getBlockState(pos);
+	public InteractionResult useOn(UseOnContext context) {
+		BlockPos pos = placementPos(context.getLevel(), context.getClickedPos(), context.getClickedFace());
+		if (pos == null) return InteractionResult.FAIL;
+		Player player = context.getPlayer();
+		return BackpackHelper.placeBackpack(context.getLevel(), pos, context.getItemInHand(), player, false)
+			? InteractionResult.sidedSuccess(context.getLevel().isClientSide) : InteractionResult.FAIL;
+	}
+
+	/** Works out where a backpack placed by clicking this block face would go, or null if it can't be placed there. */
+	@Nullable
+	public static BlockPos placementPos(Level level, BlockPos pos, Direction face) {
+		BlockState state = level.getBlockState(pos);
 		// If the block is replaceable, keep the placing position
-		// the same but check the block below for solidity.
-		if(state.getBlock().isReplaceable(worldIn, pos)) {
-			state = worldIn.getBlockState(pos.offset(EnumFacing.DOWN));
-			if(!state.isSideSolid(worldIn, pos, EnumFacing.UP)) return EnumActionResult.FAIL;
+		// the same but check the block below for a solid top.
+		if (state.canBeReplaced()) {
+			BlockPos below = pos.below();
+			if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)) return null;
 		}
 		// Otherwise make sure the top side is used, and
 		// change the placing position to the block above.
-		else if (facing == EnumFacing.UP)
-			pos = pos.offset(EnumFacing.UP);
-		else return EnumActionResult.FAIL;
+		else if (face == Direction.UP) pos = pos.above();
+		else return null;
 
-		//Don't place in liquids, for SimpleDifficulty compat
-		if(worldIn.getBlockState(pos).getMaterial() instanceof MaterialLiquid) return EnumActionResult.FAIL;
-
-		return BackpackHelper.placeBackpack(worldIn, pos, player.getHeldItem(hand), player, false)
-				? EnumActionResult.SUCCESS : EnumActionResult.FAIL;
+		// Don't place in liquids (1.12.2 RLCraft Edition: SimpleDifficulty compat).
+		if (!level.getFluidState(pos).isEmpty()) return null;
+		return pos;
 	}
-	
+
+	/** In creative, right clicking a mob that can wear backpacks makes it wear the held one. */
 	@Override
-	public boolean itemInteractionForEntity(ItemStack stack, EntityPlayer playerIn,
-	                                        EntityLivingBase target, EnumHand hand) {
-		// When right clicking a non-player entity with a backpack in
-		// creative, make the target entity equip the held backpack.
-		if (playerIn.world.isRemote || !playerIn.isCreative() ||
-		    !BackpackRegistry.canEntityWearBackpacks(target) ||
-		    (target instanceof EntityPlayer)) return false;
-		
-		// If the target entity is already wearing a backpack, call
-		// onFaultyRemoval, which may for example drop the backpack's items.
+	public InteractionResult interactLivingEntity(ItemStack stack, Player player,
+	                                              LivingEntity target, InteractionHand hand) {
+		// Check for the capability itself: a mob added to the entity list by a config reload while it
+		// already existed is listed (canEntityWearBackpacks) but never got the capability.
+		if (player.level().isClientSide || !player.isCreative() ||
+		    (BackpackHelper.getBackpackCapability(target) == null) ||
+		    (target instanceof Player)) return InteractionResult.PASS;
+
+		// If the target entity is already wearing a backpack, call onFaultyRemoval, which
+		// drops the backpack's items, and drop the old backpack itself too (it's replaced below).
 		IBackpack backpack = BackpackHelper.getBackpack(target);
-		if (backpack != null) backpack.getType().onFaultyRemoval(target, backpack);
-		
-		stack = stack.splitStack(1); // This reduces the held stack's size while
-		                             // giving us a copy with a stack size of 1.
-		// (Not necessary since in creative, but this is the right way to do things!)
+		if (backpack != null) {
+			ItemStack old = backpack.getStack();
+			backpack.getBackpackType().onFaultyRemoval(target, backpack);
+			WorldUtils.dropStackFromEntity(target, old, 4.0F);
+		}
+
+		stack = stack.split(1);
 		IBackpackData data = BackpackHelper.getBackpackType(stack).createBackpackData(stack);
 		BackpackHelper.setEquippedBackpack(target, stack, data);
-		
-		return true;
+		return InteractionResult.SUCCESS;
 	}
-	
+
 	// IBackpackType implementation
-	
+
 	@Override
-	public void onSpawnedWith(EntityLivingBase entity, IBackpack backpack, String lootTable) {
+	public void onSpawnedWith(LivingEntity entity, IBackpack backpack, String lootTable) {
 		// Set backpack's loot table.
 		IBackpackData data = backpack.getData();
-		if ((lootTable != null) && (data instanceof BackpackDataItems))
-			((BackpackDataItems)data).setLootTable(lootTable, entity.world.rand.nextLong());
-		
+		if ((lootTable != null) && (data instanceof BackpackDataItems dataItems))
+			dataItems.setLootTable(lootTable, entity.getRandom().nextLong());
 	}
-	
+
 	@Override
-	public void onEquip(EntityLivingBase entity, TileEntity tileEntity, IBackpack backpack) {  }
-	
+	public void onEquip(LivingEntity entity, BlockEntity blockEntity, IBackpack backpack) {  }
+
 	@Override
-	public void onUnequip(EntityLivingBase entity, TileEntity tileEntity, IBackpack backpack) {  }
-	
+	public void onUnequip(LivingEntity entity, BlockEntity blockEntity, IBackpack backpack) {  }
+
 	@Override
-	public void onPlacedInteract(EntityPlayer player, TileEntity tileEntity, IBackpack backpack) {
-		if (player.world.isRemote) return;
-		new ContainerBackpack(player, backpack) {
-			@Override public boolean canInteractWith(EntityPlayer player) {
-				return player.isEntityAlive()
-					&& !tileEntity.isInvalid()
-					&& (player.world.getTileEntity(tileEntity.getPos()) == tileEntity)
-					&& (player.getDistanceSq(tileEntity.getPos()) <= 64);
-			}
-		}.open();
+	public void onPlacedInteract(Player player, BlockEntity blockEntity, IBackpack backpack) {
+		if (player.level().isClientSide) return;
+		openContainer(player, backpack, p -> p.isAlive()
+			&& !blockEntity.isRemoved()
+			&& (p.level().getBlockEntity(blockEntity.getBlockPos()) == blockEntity)
+			&& (p.distanceToSqr(blockEntity.getBlockPos().getCenter()) <= 64));
 	}
-	
+
 	@Override
-	public void onEquippedInteract(EntityPlayer player, EntityLivingBase target, IBackpack backpack) {
-		if (player.world.isRemote) return;
-		new ContainerBackpack(player, backpack) {
-			@Override public boolean canInteractWith(EntityPlayer player)
-				{ return BackpackHelper.canInteractWithEquippedBackpack(player, target); }
-		}.open();
+	public void onEquippedInteract(Player player, LivingEntity target, IBackpack backpack) {
+		if (player.level().isClientSide) return;
+		// The capability stays the same object when the backpack is swapped, so also check that it
+		// still holds the contents this screen opened; otherwise the screen would keep showing (and
+		// handing out) the old backpack's items after they were dropped.
+		IBackpackData opened = backpack.getData();
+		openContainer(player, backpack, p -> (backpack.getData() == opened)
+			&& BackpackHelper.canInteractWithEquippedBackpack(p, target));
 	}
-	
-	@Override
-	public void onEquippedTick(EntityLivingBase entity, IBackpack backpack) {  }
-	
-	@Override
-	public void onDeath(EntityLivingBase entity, IBackpack backpack) {
-		if (!(backpack.getData() instanceof BackpackDataItems)) return;
-		BackpackDataItems dataItems = (BackpackDataItems)backpack.getData();
-		WorldUtils.dropStacksFromEntity(entity, dataItems.getItems(entity.world, null), 4.0F);
+
+	/** Opens the backpack screen for a player. */
+	private static void openContainer(Player player, IBackpack backpack,
+	                                  Predicate<Player> stillValid) {
+		if (!(player instanceof ServerPlayer serverPlayer)) return;
+		if (!(backpack.getData() instanceof BackpackDataItems data)) return;
+		BackpackSize size = data.getSize();
+		NetworkHooks.openScreen(serverPlayer,
+			new SimpleMenuProvider(
+				(id, inventory, p) -> new ContainerBackpack(id, inventory, backpack, stillValid),
+				ContainerBackpack.getTitle(backpack.getStack())),
+			buffer -> ContainerBackpack.writeClientData(buffer, size));
 	}
-	
+
 	@Override
-	public void onEquippedBroken(EntityLivingBase entity, IBackpack backpack)
+	public void onEquippedTick(LivingEntity entity, IBackpack backpack) {  }
+
+	@Override
+	public void onDeath(LivingEntity entity, IBackpack backpack) {
+		if (!(backpack.getData() instanceof BackpackDataItems dataItems)) return;
+		// takeAllItems empties the slots, so the dropped stacks aren't shared with a screen still open
+		// on this backpack; unrolled loot is rolled where the entity is, not at (0,0,0).
+		WorldUtils.dropStacksFromEntity(entity, dataItems.takeAllItems(entity.level(), entity.position()), 4.0F);
+	}
+
+	@Override
+	public void onEquippedBroken(LivingEntity entity, IBackpack backpack)
 		{ onDeath(entity, backpack); }
-	
+
 	@Override
-	public void onFaultyRemoval(EntityLivingBase entity, IBackpack backpack)
+	public void onFaultyRemoval(LivingEntity entity, IBackpack backpack)
 		{ onDeath(entity, backpack); }
-	
+
 	@Override
-	public void onBlockBreak(TileEntity tileEntity, IBackpack backpack) {
-		if (!(backpack.getData() instanceof BackpackDataItems)) return;
-		BackpackDataItems dataItems = (BackpackDataItems)backpack.getData();
-		WorldUtils.dropStacksFromBlock(tileEntity, dataItems.getItems(tileEntity.getWorld(), null));
+	public void onBlockBreak(BlockEntity blockEntity, IBackpack backpack) {
+		if (!(backpack.getData() instanceof BackpackDataItems dataItems)) return;
+		// Same as onDeath: take the stacks out of the slots, and roll unrolled loot at the block.
+		WorldUtils.dropStacksFromBlock(blockEntity.getLevel(), blockEntity.getBlockPos(),
+			dataItems.takeAllItems(blockEntity.getLevel(), Vec3.atCenterOf(blockEntity.getBlockPos())));
 	}
-	
+
 	@Override
 	public IBackpackData createBackpackData(ItemStack stack) {
-		BackpackSize size = ModConfig.server.getBackpackSize();
-		
+		BackpackSize size = ModConfig.getBackpackSize();
+
 		// Custom size can be specified in stack's NBT data.
-		NBTBase customSize = NbtUtils.get(stack, TAG_CUSTOM_SIZE);
+		Tag customSize = getCustomSizeTag(stack);
 		if (customSize != null)
 			try { size = BackpackSize.parse(customSize); }
 			catch (Exception ex) { WearableBackpacks.LOG.error(
-				"Error trying to deserialize backpack size from custom size NBT tag.", ex); }
-		
+				"Error trying to read backpack size from custom size NBT tag.", ex); }
+
 		return new BackpackDataItems(size);
 	}
-	
-	// When changing the maximum backpack durability in WBs' config to 0,
-	// any already damaged backpacks would simply turn invalid due to their
-	// damage value being above zero.
-	// 
-	// This little hack makes it so when durability is set to 0, it fakes
-	// the durability to be very high, instead. And any attempt to get or
-	// set damage will simply return or set it to 0.
-	
-	// TODO: This won't work with multiple backpack types. Somehow associate item with backpack category?
-	
-	@Override
-	public boolean isDamageable()
-		{ return !isInvulnurable(); }
-	@Override
-	public boolean isDamaged(ItemStack stack)
-		{ return isInvulnurable() ? false : super.isDamaged(stack); }
-	
-	@Override
-	public int getMaxDamage(ItemStack stack)
-		{ return isInvulnurable() ? Short.MAX_VALUE : super.getMaxDamage(stack); }
-	@Override
-	public int getDamage(ItemStack stack)
-		{ return isInvulnurable() ? 0 : super.getDamage(stack); }
-	@Override
-	public void setDamage(ItemStack stack, int damage) {
-		if (isInvulnurable()) damage = 0;
-		super.setDamage(stack, damage);
-	}
-	
-	/** Returns if this backpack can't be damaged.
-	 * Leftover from Armor durability */
-	private boolean isInvulnurable()
-		{ return true; }
-	
+
 }

@@ -1,25 +1,17 @@
-# Eclipse
-/.metadata/
-/.settings/
-/bin/
-/*.launch
-/.classpath
-/.project
-
-# IDEA
-/.idea/
-/out/
-/*.ipr
-/*.iws
-*.iml
-
-# VS Code
-/.vscode/
-
 # Gradle
-/.gradle/
-/build/
+build/
+.gradle/
 
-# Other
-/eclipse/
-/run/
+# IDEs
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+bin/
+
+# Run folders
+run/
+run-data/
+log.txt
